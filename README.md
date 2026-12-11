@@ -70,6 +70,43 @@ distance of `0.018`, while zero-margin TinyMPC-LIN and TinyMPC-HOCBF collide.
 
 For more information, visit the [project page](https://a2r-lab.org/TinySDP/).
 
+## TinySDP-CT (preview)
+
+A second, separate module plans in continuous time. Instead of constraining
+the state at the knots of a discrete MPC problem, it plans a piecewise cubic
+Bernstein reference and requires clearance from moving spheres along the whole
+curve, then checks every trajectory with an independent continuous-time
+certificate before it is executed. The discrete solver above is unchanged and
+neither module depends on the other.
+
+- `include/tinysdp_ct_embedded`: header-only planner, checker and execution
+  layer for microcontrollers. No heap, no Eigen, templated on the scalar type.
+  - `planner.hpp`: the structured ADMM solver for the continuous-time SDP.
+  - `checker.hpp`: the clearance certificate. It takes control points and
+    sphere predictions only, so it can check a trajectory from any planner.
+  - `frame_planner.hpp`: one planning frame (obstacle selection, solve,
+    certified acceptance, route cuts).
+  - `executor.hpp`: the receding-horizon loop. Each period it executes a new
+    certified plan, else the certified tail of the previous one, else a
+    certified braking trajectory, else it reports failure.
+- `include/continuous`, `src/continuous`: the desktop reference. General
+  Bernstein/SOS formulation, an ADMM and interior-point engine, and a
+  certificate with outward rounding. Uses Eigen.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build
+ctest --test-dir build
+./build/examples/ct_closed_loop_demo
+```
+
+The demo flies a point reference through seven moving-sphere scenarios at
+25 Hz with the float embedded planner and prints, per run, arrival, minimum
+clearance and how each frame was decided. The certificate covers the reference
+trajectory against the obstacle predictions it is given; tracking error and
+prediction error are the caller's to bound. Build without the module with
+`-DTINYSDP_BUILD_CT=OFF`.
+
 ## Dependencies
 
 - CMake 3.15 or newer
@@ -126,7 +163,10 @@ Use `--input-dir` or `--output-dir` to override those paths.
 
 - `include/solver`: public solver headers
 - `src/solver`: solver implementation
-- `examples`: TinySDP-only demos
+- `include/tinysdp_ct_embedded`: TinySDP-CT embedded planner, checker and execution layer
+- `include/continuous`, `src/continuous`: TinySDP-CT desktop reference
+- `examples`: demos
+- `tests`: TinySDP-CT tests
 - `scripts`: plotting and utility scripts
 - `assets`: README media
 
