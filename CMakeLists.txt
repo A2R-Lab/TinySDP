@@ -36,4 +36,53 @@ endif()
 
 target_compile_features(solver PUBLIC cxx_std_17)
 
+# TinySDP-CT: continuous-time certified planning (separate from the discrete
+# MPC solver above; neither depends on the other's sources).
+option(TINYSDP_BUILD_CT "Build the TinySDP-CT continuous-time module" ON)
+if(TINYSDP_BUILD_CT)
+    # Embedded planner, checker and execution layer: header-only, no Eigen, no heap.
+    add_library(tinysdp_ct_embedded INTERFACE)
+    target_include_directories(tinysdp_ct_embedded INTERFACE
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:include>
+    )
+    target_compile_features(tinysdp_ct_embedded INTERFACE cxx_std_17)
+
+    # Desktop reference: general Bernstein/SOS formulation, ADMM/IPM engine,
+    # rigorous certificate. Uses Eigen and the heap.
+    add_library(tinysdp_ct STATIC
+        src/continuous/affine_sdp.cpp
+        src/continuous/bernstein.cpp
+        src/continuous/certification.cpp
+        src/continuous/chain_problem.cpp
+        src/continuous/polynomial_problem.cpp
+        src/continuous/reduced_chain.cpp
+        src/continuous/sos.cpp
+    )
+    target_include_directories(tinysdp_ct PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:include>
+    )
+    if(Eigen3_FOUND)
+        target_link_libraries(tinysdp_ct PUBLIC Eigen3::Eigen)
+    else()
+        target_include_directories(tinysdp_ct PUBLIC ${EIGEN3_INCLUDE_DIR})
+    endif()
+    target_link_libraries(tinysdp_ct PUBLIC tinysdp_ct_embedded)
+    target_compile_features(tinysdp_ct PUBLIC cxx_std_17)
+endif()
+
 add_subdirectory(examples)
+
+include(CTest)
+if(BUILD_TESTING AND TINYSDP_BUILD_CT)
+    foreach(name
+            affine_sdp arrow_ipm arrow_ldlt certified_margin continuous_math embedded_planner
+            fixed_execution fixed_trajectory moving_sphere polynomial_problem reusable_ldlt)
+        add_executable(${name}_test tests/${name}_test.cpp)
+        target_link_libraries(${name}_test PRIVATE tinysdp_ct)
+        add_test(NAME ${name} COMMAND ${name}_test)
+    endforeach()
+    add_test(NAME ct_closed_loop COMMAND ct_closed_loop_demo)
+    set_tests_properties(ct_closed_loop PROPERTIES ENVIRONMENT "TINYSDP_OUTPUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/ct_outputs")
+endif()
